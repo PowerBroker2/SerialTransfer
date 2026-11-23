@@ -23,10 +23,19 @@ class SerialTransfer
 	int8_t status = NO_DATA;
 
 	/**
+	 * @brief Result of the most recent sendData() call.
+	 *
+	 * Zero indicates that the whole frame was accepted by the Stream; 0xFF
+	 * indicates a short write or an uninitialized transfer object.
+	 */
+	uint8_t transmissionStatus = 0;
+
+	/**
 	 * @brief Initialize with advanced parser, callback, and debug settings.
 	 * @param port Stream used for both transmit and receive.
 	 * @param configs Parser configuration. The callback array must remain valid
-	 *                while this object uses it.
+	 *                while this object uses it. Diagnostics are redirected to
+	 *                Serial or disabled if the debug stream is also the data port.
 	 */
 	void begin(Stream& port, const configST configs);
 
@@ -35,7 +44,9 @@ class SerialTransfer
 	 * @param port Stream used for both transmit and receive.
 	 * @param debug Print parser errors when true.
 	 * @param debugPort Stream receiving diagnostics.
-	 * @param timeoutMs Inter-byte timeout in milliseconds; UINT32_MAX disables it.
+	 * @param timeoutMs Inter-byte timeout in milliseconds; 0 or UINT32_MAX disables it.
+	 *                  If debugPort is the data port, diagnostics are redirected
+	 *                  to Serial or disabled to avoid corrupting packet bytes.
 	 */
 	void begin(Stream& port, const bool debug = true, Stream& debugPort = Serial,
 		uint32_t timeoutMs = DEFAULT_TIMEOUT);
@@ -44,7 +55,8 @@ class SerialTransfer
 	 * @brief Build and write one packet.
 	 * @param messageLen Requested payload length; values above 255 are clamped.
 	 * @param packetID Application-defined packet identifier.
-	 * @return Number of payload bytes placed in the transmitted packet.
+	 * @return Number of payload bytes sent, or zero if writing failed. A
+	 *         zero-length packet also returns zero; inspect transmissionStatus.
 	 */
 	uint8_t sendData(const uint16_t& messageLen, const uint8_t packetID = 0);
 
@@ -64,7 +76,7 @@ class SerialTransfer
 	/** @brief Return the ID of the most recently completed packet. */
 	uint8_t currentPacketID();
 
-	/** @brief Discard unread stream input and reset packet buffers and parser state. */
+	/** @brief Discard input buffered at entry and reset packet buffers and parser state. */
 	void reset();
 
 	/**
@@ -115,4 +127,5 @@ class SerialTransfer
 
   private:
 	Stream* port = NULL;
+	bool writeAll(const uint8_t* data, size_t length);
 };

@@ -2,7 +2,9 @@
 
 // This is a two-board I2C request/reply test, not a single-board wire jumper.
 // Upload to both boards; use 1 on the master and 0 on the slave.
+#ifndef I2C_TEST_MASTER
 #define I2C_TEST_MASTER 1
+#endif
 
 static const uint8_t SLAVE_ADDRESS = 0x42;
 static const uint8_t TEST_PACKET_ID = 50;
@@ -69,6 +71,8 @@ void sendNextFrame()
 	if (sent != TEST_PAYLOAD_SIZE || transfer.transmissionStatus != 0)
 	{
 		++i2cErrors;
+		// A failed multi-transaction frame may leave the peer parser mid-frame.
+		delay(60);
 		return;
 	}
 	++completeFrameWrites;

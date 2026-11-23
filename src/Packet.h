@@ -18,7 +18,7 @@ const int8_t NEW_DATA           = 2;
 const int8_t NO_DATA            = 1;
 /** @brief Received CRC did not match the calculated CRC. */
 const int8_t CRC_ERROR          = 0;
-/** @brief Reserved parser error code. */
+/** @brief A Wire transaction could not be read or queued in full. */
 const int8_t PAYLOAD_ERROR      = -1;
 /** @brief Reserved for compatibility; current framing has no stop byte. */
 const int8_t STOP_BYTE_ERROR    = -2;
@@ -55,8 +55,8 @@ struct configST
 	const functionPtr* callbacks    = NULL;
 	/** @brief Number of valid entries in callbacks (0 through 256 packet IDs). */
 	uint16_t           callbacksLen = 0;
-	/** @brief Inter-byte timeout in milliseconds; UINT32_MAX disables timeout checks. */
-	uint32_t           timeout      = __UINT32_MAX__;
+	/** @brief Inter-byte timeout in milliseconds; 0 or UINT32_MAX disables timeout checks. */
+	uint32_t           timeout      = UINT32_MAX;
 };
 
 
@@ -69,7 +69,7 @@ struct configST
 class Packet
 {
   public: // <<---------------------------------------//public
-	/** @brief Outgoing payload buffer plus one byte for its CRC. */
+	/** @brief Outgoing payload. The extra byte is retained for source compatibility. */
 	uint8_t txBuff[MAX_PACKET_SIZE + POSTAMBLE_SIZE];
 	/** @brief Incoming payload buffer, valid after a NEW_DATA result. */
 	uint8_t rxBuff[MAX_PACKET_SIZE];
@@ -101,7 +101,8 @@ class Packet
 	 * @param valid False when polling found no byte; permits timeout handling.
 	 * @return Payload length when a valid packet completes, otherwise zero.
 	 */
-	uint8_t parse(const uint8_t& recChar, const bool& valid = true);
+	uint8_t parse(const uint8_t& recChar, const bool& valid = true,
+		bool dispatchCallbacks = true);
 	/** @brief Return the ID of the most recently completed packet. */
 	uint8_t currentPacketID();
 	/** @brief Clear payload buffers and reset the parser to its idle state. */
@@ -171,6 +172,11 @@ class Packet
 
 
   private: // <<---------------------------------------//private
+	friend class SerialTransfer;
+	friend class I2CTransfer;
+	/** @brief Dispatch the callback for the most recently validated packet ID. */
+	void dispatchCallback();
+
 	enum fsm
 	{
 		find_start_byte,
@@ -190,6 +196,7 @@ class Packet
 	uint8_t  bytesToRec = 0;
 	uint16_t payIndex   = 0;
 	uint8_t  idByte     = 0;
+	uint8_t  candidateID = 0;
 	uint8_t  calcCrc    = 0;
 
 	uint32_t lastByteTime = 0;

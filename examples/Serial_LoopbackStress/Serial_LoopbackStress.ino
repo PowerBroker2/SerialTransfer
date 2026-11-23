@@ -151,9 +151,10 @@ void pollTransfer()
 	if (havePreviousRxSequence)
 	{
 		const uint32_t expectedSequence = previousRxSequence + 1UL;
-		if (receivedSequence > expectedSequence)
-			sequenceGaps += receivedSequence - expectedSequence;
-		else if (receivedSequence <= previousRxSequence)
+		const uint32_t delta = receivedSequence - expectedSequence;
+		if (delta && delta < 0x80000000UL)
+			sequenceGaps += delta;
+		else if (delta >= 0x80000000UL)
 			++duplicateOrOldSequences;
 	}
 	previousRxSequence = receivedSequence;
@@ -190,6 +191,8 @@ void sendNextFrame()
 	if (sent != TEST_PAYLOAD_SIZE)
 	{
 		++txWriteErrors;
+		// Let the peer discard a partial frame before starting another one.
+		delay(INTERBYTE_TIMEOUT_MS + 1UL);
 		return;
 	}
 	++txFrames;

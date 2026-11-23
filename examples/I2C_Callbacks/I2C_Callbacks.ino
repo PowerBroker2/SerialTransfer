@@ -1,7 +1,9 @@
 #include "I2CTransfer.h"
 
 // Upload to both boards. Use 1 on the master and 0 on the slave.
+#ifndef I2C_TEST_MASTER
 #define I2C_TEST_MASTER 1
+#endif
 
 static const uint8_t SLAVE_ADDRESS = 0x42;
 static const uint8_t COUNTER_ID = 1;

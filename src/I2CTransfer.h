@@ -22,11 +22,13 @@
  * @brief Packetized communication over Arduino Wire.
  *
  * Call Wire.begin() first, then begin(). Large frames are sent across
- * consecutive Wire transactions. The receiver has one payload buffer; poll
- * available() or tick() before the peer sends another packet.
+ * consecutive Wire transactions. The receive queue fits one maximum-size
+ * frame. Poll available() or tick() before the peer sends another frame.
  *
  * Wire does not provide callback context, so this implementation supports one
- * active I2CTransfer instance per MCU at a time.
+ * active I2CTransfer instance per MCU at a time. Keep the Wire object alive
+ * until end() or destruction. Stop incoming traffic before detaching or
+ * switching buses, since Wire does not synchronize callback registration.
  */
 class I2CTransfer
 {
@@ -53,22 +55,33 @@ class I2CTransfer
 
 	/** @brief Construct an uninitialized transfer object. */
 	I2CTransfer() {}
+	~I2CTransfer() { end(); }
+	I2CTransfer(const I2CTransfer&) = delete;
+	I2CTransfer& operator=(const I2CTransfer&) = delete;
+
+	/** @brief Detach the receive handler and discard pending packets. */
+	void end();
 
 	/**
 	 * @brief Initialize with advanced parser, callback, and debug settings.
 	 * @param port Wire instance; call port.begin() before this method.
 	 * @param configs Parser configuration. The callback array must remain valid
-	 *                while this object uses it.
+	 *                while this object uses it. Diagnostics are redirected to
+	 *                Serial or disabled if the debug stream is the Wire port.
 	 */
-	void begin(TwoWire& port, const configST& configs);
+	void begin(TwoWire& port, const configST& configs,
+		uint8_t chunkBytes = SERIALTRANSFER_I2C_CHUNK_SIZE);
 
 	/**
 	 * @brief Initialize with the default parser timeout and optional diagnostics.
 	 * @param port Wire instance; call port.begin() before this method.
 	 * @param debug Print parser errors when true.
 	 * @param debugPort Stream receiving diagnostics.
+	 *                  If debugPort is the Wire port, diagnostics are redirected
+	 *                  to Serial or disabled to avoid corrupting I2C traffic.
 	 */
-	void begin(TwoWire& port, const bool& debug = true, Stream& debugPort = Serial);
+	void begin(TwoWire& port, const bool& debug = true, Stream& debugPort = Serial,
+		uint8_t chunkBytes = SERIALTRANSFER_I2C_CHUNK_SIZE);
 
 	/**
 	 * @brief Build and send one packet to an I2C address.
@@ -152,14 +165,18 @@ class I2CTransfer
   private:
 	static I2CTransfer* classToUse;
 	TwoWire* port = NULL;
-	const functionPtr* callbacks = NULL;
-	uint16_t callbacksLen = 0;
-	Stream* debugPort = &Serial;
-	bool debug = false;
+	uint8_t chunkSize = 32;
+	uint32_t interByteTimeout = DEFAULT_TIMEOUT;
 
-	volatile bool packetPending = false;
-	volatile int8_t deferredError = CONTINUE;
+	// The Wire callback owns head, loop() owns tail. One unused byte
+	// distinguishes a full queue from an empty one.
+	static const uint16_t RX_CAPACITY = PREAMBLE_SIZE + MAX_PACKET_SIZE + POSTAMBLE_SIZE + 1;
+	uint8_t input[RX_CAPACITY];
+	uint8_t boundaries[(RX_CAPACITY + 7) / 8] = {};
+	uint16_t head = 0, tail = 0;
+	uint32_t lastArrival = 0;
+	bool overflow = false;
+	bool lostInput = false;
 
 	static void processData(int numBytes);
-	void reportError(int8_t error);
 };

@@ -29,17 +29,17 @@ class PacketCRC
 	{
 		for (uint16_t i = 0; i < tableLen_; ++i)
 		{
-			int curr = i;
+			uint8_t curr = (uint8_t)i;
 
 			for (int j = 0; j < 8; ++j)
 			{
 				if ((curr & 0x80) != 0)
-					curr = (curr << 1) ^ (int)poly;
+					curr = (uint8_t)((curr << 1) ^ (int)poly);
 				else
-					curr <<= 1;
+					curr = (uint8_t)(curr << 1);
 			}
 
-			csTable[i] = (byte)curr;
+			csTable[i] = curr;
 		}
 	}
 
@@ -57,12 +57,10 @@ class PacketCRC
 		}
 	}
 
-	/** @brief Return the table entry for one byte value, or zero if out of range. */
+	/** @brief Return the table entry for a byte value. */
 	uint8_t calculate(const uint8_t& val)
 	{
-		if (val < tableLen_)
-			return csTable[val];
-		return 0;
+		return csTable[val];
 	}
 
 	/**

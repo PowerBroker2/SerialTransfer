@@ -111,11 +111,16 @@ void loop()
 	{
 		expectedCounter = nextCounter++;
 		transfer.txObj(expectedCounter);
-		transfer.sendData(sizeof(expectedCounter), PACKET_ID);
+		const uint8_t sent = transfer.sendData(sizeof(expectedCounter), PACKET_ID);
 		lastSendMs = now;
-		awaitingEcho = true;
-		Serial.print(F("Sent: "));
-		Serial.println(expectedCounter);
+		if (sent != sizeof(expectedCounter) || transfer.transmissionStatus != 0)
+			Serial.println(F("Serial write failed; packet was not queued completely."));
+		else
+		{
+			awaitingEcho = true;
+			Serial.print(F("Sent: "));
+			Serial.println(expectedCounter);
+		}
 	}
 #endif
 }

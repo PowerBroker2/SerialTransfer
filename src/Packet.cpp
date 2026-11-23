@@ -24,6 +24,7 @@ void Packet::begin(const configST& configs)
 	callbacks    = configs.callbacks;
 	callbacksLen = configs.callbacksLen;
 	timeout 	 = configs.timeout;
+	reset();
 }
 
 
@@ -46,7 +47,10 @@ void Packet::begin(const bool& _debug, Stream& _debugPort, const uint32_t& _time
 {
 	debugPort = &_debugPort;
 	debug     = _debug;
+	callbacks = NULL;
+	callbacksLen = 0;
 	timeout   = _timeout;
+	reset();
 }
 
 
@@ -64,15 +68,14 @@ uint8_t Packet::constructPacket(const uint16_t& messageLen, const uint8_t& packe
 		crcValue = crc.update(crcValue, txBuff[i]);
 
 	postamble[0] = crcValue;
-	txBuff[payloadLen] = crcValue;
 	return payloadLen;
 }
 
 
-uint8_t Packet::parse(const uint8_t& recChar, const bool& valid)
+uint8_t Packet::parse(const uint8_t& recChar, const bool& valid, const bool dispatchCallbacks)
 {
 	bytesRead = 0;
-	const bool timeoutEnabled = (timeout != __UINT32_MAX__);
+	const bool timeoutEnabled = (timeout != 0 && timeout != UINT32_MAX);
 
 	if (!valid)
 	{
@@ -126,7 +129,7 @@ uint8_t Packet::parse(const uint8_t& recChar, const bool& valid)
 		break;
 
 	case find_id_byte:
-		idByte = recChar;
+		candidateID = recChar;
 		calcCrc = crc.update(0, recChar);
 		state = find_payload_len;
 		break;
@@ -150,20 +153,14 @@ uint8_t Packet::parse(const uint8_t& recChar, const bool& valid)
 		if (calcCrc == recChar)
 		{
 			const uint8_t payloadLen = bytesToRec;
+			const uint8_t packetID = candidateID;
+			idByte = packetID;
 			resetParserState();
 			bytesRead = payloadLen;
 			status = NEW_DATA;
 
-			if (callbacks)
-			{
-				if (idByte < callbacksLen && callbacks[idByte])
-					callbacks[idByte]();
-				else if (debug)
-				{
-					debugPort->print(F("ERROR: No callback available for packet ID "));
-					debugPort->println(idByte);
-				}
-			}
+			if (dispatchCallbacks)
+				dispatchCallback();
 			return payloadLen;
 		}
 
@@ -176,6 +173,25 @@ uint8_t Packet::parse(const uint8_t& recChar, const bool& valid)
 
 	status = CONTINUE;
 	return 0;
+}
+
+
+void Packet::dispatchCallback()
+{
+	if (!callbacks)
+		return;
+
+	const uint8_t packetID = idByte;
+	if (packetID < callbacksLen)
+	{
+		if (callbacks[packetID])
+			callbacks[packetID]();
+	}
+	else if (debug)
+	{
+		debugPort->print(F("ERROR: No callback available for packet ID "));
+		debugPort->println(packetID);
+	}
 }
 
 
@@ -202,6 +218,7 @@ void Packet::resetParserState()
 	state = find_start_byte;
 	bytesToRec = 0;
 	payIndex = 0;
+	candidateID = 0;
 	calcCrc = 0;
 	lastByteTime = 0;
 	bytesRead = 0;
@@ -213,6 +230,7 @@ void Packet::reset()
 	memset(txBuff, 0, sizeof(txBuff));
 	memset(rxBuff, 0, sizeof(rxBuff));
 	idByte = 0;
+	candidateID = 0;
 	resetParserState();
 	status = NO_DATA;
 }
