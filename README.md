@@ -5,6 +5,10 @@
 # SerialTransfer
 [![GitHub version](https://badge.fury.io/gh/PowerBroker2%2FSerialTransfer.svg)](https://badge.fury.io/gh/PowerBroker2%2FSerialTransfer)  [![arduino-library-badge](https://www.ardu-badge.com/badge/SerialTransfer.svg?)](https://www.ardu-badge.com/SerialTransfer)<br />
 
+SerialTransfer is an easy to use Arduino library for transferring packetized data fast and reliably via Serial and I²C interfaces. Interconnect your Arduinos today minus the headache with SerialTransfer!
+
+[A mirror library is also available for Python!](https://github.com/PowerBroker2/pySerialTransfer)
+
 SerialTransfer sends messages of up to 255 bytes over Arduino Serial/UART or I²C. Each message carries a packet ID and a checksum. A sketch can send a sensor reading, receive a command, or split a file across several packets. For a computer talking to a board over USB serial, use the companion [pySerialTransfer library](https://github.com/PowerBroker2/pySerialTransfer).
 
 ## Quick start: echo a packet over USB
