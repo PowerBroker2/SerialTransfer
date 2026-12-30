@@ -83,6 +83,8 @@ class Packet
 	/** @brief Result from the most recent parser operation. */
 	int8_t  status    = NO_DATA;
 
+	/** @brief CRC object used to checksum the packet. */
+	PacketCRC crc;
 
 	/** @brief Apply advanced callbacks, diagnostics, and timeout configuration. */
 	void    begin(const configST& configs);

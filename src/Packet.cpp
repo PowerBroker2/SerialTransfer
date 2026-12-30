@@ -1,9 +1,5 @@
 #include "Packet.h"
 
-
-PacketCRC crc;
-
-
 /*
  void Packet::begin(const configST& configs)
  Description:

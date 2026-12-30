@@ -111,6 +111,10 @@ link.sendData(pos, 7);
 
 The receiving Arduino should check for ID 7 and exactly 6 bytes before calling `rxObj(channel)` and `rxObj(count, sizeof(channel))`. Python can decode the same payload with `struct.unpack("<Hi", payload)`. Both helpers on Arduino copy the object's memory representation. Agree on widths and byte order. For portable layouts, send fields individually and encode byte order explicitly where needed. Pointers and the bytes of an Arduino `String` object are not a text encoding.
 
+## Usage on platforms with limited RAM
+
+If you have a platform with limited RAM such as the Arduino Uno, you can add `#define STRANSFER_USE_FLASH` to your sketch before including the library header. This will disable the ability to define a custom polynomial or table size for CRC checking in favor of a fixed 256-byte CRC-8 table stored in program flash rather than a dynamically-allocated table in RAM.
+
 ## Advanced: how framing and recovery work
 
 | Field | Bytes | Meaning |
