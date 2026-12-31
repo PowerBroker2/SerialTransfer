@@ -31,14 +31,20 @@ class PacketCRC
 	/** @brief Print the lookup table to the global Serial stream for diagnostics. */
 	void printTable()
 	{
+		printTable(Serial);
+	}
+
+	/** @brief Print the lookup table to the supplied stream for diagnostics. */
+	void printTable(Stream& output)
+	{
 		for (uint16_t i = 0; i < 256; i++)
 		{
-			Serial.print(calculate((uint8_t)i), HEX);
+			output.print(calculate((uint8_t)i), HEX);
 
 			if ((i + 1) % 16)
-				Serial.print(' ');
+				output.print(' ');
 			else
-				Serial.println();
+				output.println();
 		}
 	}
 
