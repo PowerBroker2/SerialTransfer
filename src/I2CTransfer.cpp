@@ -30,6 +30,8 @@ template <typename T> void storeShared(T& field, T value)
 
 I2CTransfer* I2CTransfer::classToUse = NULL;
 
+I2CTransfer::I2CTransfer(Layout*) {}
+
 #ifndef __AVR__
 // Some Wire cores dispatch callbacks from another task. Keep the transfer
 // alive until callbacks that obtained its address have finished.
@@ -96,6 +98,13 @@ void I2CTransfer::begin(TwoWire& wire, const bool& debug, Stream& debugPort, uin
 
 uint8_t I2CTransfer::sendData(const uint16_t& messageLen, const uint8_t& packetID, const uint8_t& targetAddress)
 {
+#if SERIALTRANSFER_TX_CAPACITY < 255
+	if (messageLen > SERIALTRANSFER_TX_CAPACITY)
+	{
+		transmissionStatus = 0xFF;
+		return 0;
+	}
+#endif
 	if (!port || targetAddress > 0x7F)
 	{
 		transmissionStatus = 4;
@@ -203,7 +212,7 @@ uint8_t I2CTransfer::available()
 		const uint8_t value = input[pos];
 		if (++pos == RX_CAPACITY)
 			pos = 0;
-		bytesRead = packet.parse(value, true, false);
+		bytesRead = packet.parseAt(value, true, false, 0);
 		status = packet.status;
 		if (status == NEW_DATA)
 		{
@@ -235,7 +244,7 @@ uint8_t I2CTransfer::available()
 		status = lastError;
 		if (packet.debug && lastError == STALE_PACKET_ERROR)
 			packet.debugPort->println(F("ERROR: STALE PACKET"));
-		if (packet.debug && lastError == PAYLOAD_ERROR)
+		if (packet.debug && droppedTransaction)
 			packet.debugPort->println(F("ERROR: I2C RECEIVE TRANSACTION DROPPED"));
 	}
 	packet.status = status;

@@ -1,8 +1,11 @@
 #pragma once
 #include "Arduino.h"
+#if defined(__AVR__)
+#include <avr/pgmspace.h>
+#endif
 
 
-/** @brief Lookup-table implementation of the library's CRC-8 calculation. */
+/** @brief CRC-8 with a flash lookup table for the standard polynomial. */
 class PacketCRC
 {
   public: // <<---------------------------------------//public
@@ -13,42 +16,24 @@ class PacketCRC
 	/**
 	 * @brief Construct a CRC lookup table.
 	 * @param polynomial CRC polynomial; defaults to 0x9B.
-	 * @param crcLen Retained for source compatibility; this implementation is CRC-8 and always uses 8 bits.
+	 * @param Retained width argument for source compatibility. The width is always 8 bits.
 	 */
-	PacketCRC(const uint8_t& polynomial = 0x9B, const uint8_t& crcLen = 8)
-	{
-		poly      = polynomial;
-		(void)crcLen;
-		tableLen_ = 256;
+	constexpr PacketCRC(const uint8_t& polynomial = 0x9B, const uint8_t& = 8)
+		: poly(polynomial), activePolynomial(polynomial)
+	{}
 
-		generateTable();
-	}
-
-	/** @brief Generate the table for the configured polynomial. */
+	/** @brief Apply the configured polynomial. Custom polynomials are computed without a table. */
 	void generateTable()
 	{
-		for (uint16_t i = 0; i < tableLen_; ++i)
-		{
-			uint8_t curr = (uint8_t)i;
-
-			for (int j = 0; j < 8; ++j)
-			{
-				if ((curr & 0x80) != 0)
-					curr = (uint8_t)((curr << 1) ^ (int)poly);
-				else
-					curr = (uint8_t)(curr << 1);
-			}
-
-			csTable[i] = curr;
-		}
+		activePolynomial = poly;
 	}
 
 	/** @brief Print the lookup table to the global Serial stream for diagnostics. */
 	void printTable()
 	{
-		for (uint16_t i = 0; i < tableLen_; i++)
+		for (uint16_t i = 0; i < 256; i++)
 		{
-			Serial.print(csTable[i], HEX);
+			Serial.print(calculate((uint8_t)i), HEX);
 
 			if ((i + 1) % 16)
 				Serial.print(' ');
@@ -60,7 +45,7 @@ class PacketCRC
 	/** @brief Return the table entry for a byte value. */
 	uint8_t calculate(const uint8_t& val)
 	{
-		return csTable[val];
+		return update(0, val);
 	}
 
 	/**
@@ -71,7 +56,14 @@ class PacketCRC
 	 */
 	inline uint8_t update(const uint8_t current, const uint8_t val)
 	{
-		return csTable[current ^ val];
+		const uint8_t index = current ^ val;
+		if (activePolynomial != 0x9B)
+			return calculateCustom(index, activePolynomial);
+#if defined(__AVR__)
+		return pgm_read_byte(defaultTable + index);
+#else
+		return defaultTable[index];
+#endif
 	}
 
 	/**
@@ -91,8 +83,9 @@ class PacketCRC
 
 
   private: // <<---------------------------------------//private
-	uint16_t tableLen_;
-	uint8_t  csTable[256];
+	uint8_t activePolynomial;
+	static const uint8_t defaultTable[256];
+	static uint8_t calculateCustom(uint8_t value, uint8_t polynomial);
 };
 
 

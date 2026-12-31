@@ -34,6 +34,20 @@ const uint8_t POSTAMBLE_SIZE  = 1;
 /** @brief Maximum payload length, in bytes. */
 const uint8_t MAX_PACKET_SIZE = 0xFF;
 
+// Build flags must be shared by the sketch and the compiled library.
+#ifndef SERIALTRANSFER_TX_CAPACITY
+#define SERIALTRANSFER_TX_CAPACITY 255
+#endif
+#ifndef SERIALTRANSFER_RX_CAPACITY
+#define SERIALTRANSFER_RX_CAPACITY 255
+#endif
+#if SERIALTRANSFER_TX_CAPACITY < 1 || SERIALTRANSFER_TX_CAPACITY > 255
+#error "SERIALTRANSFER_TX_CAPACITY must be between 1 and 255"
+#endif
+#if SERIALTRANSFER_RX_CAPACITY < 1 || SERIALTRANSFER_RX_CAPACITY > 255
+#error "SERIALTRANSFER_RX_CAPACITY must be between 1 and 255"
+#endif
+
 /** @brief Default inter-byte parser timeout, in milliseconds. */
 const uint8_t DEFAULT_TIMEOUT = 50;
 
@@ -68,11 +82,16 @@ struct configST
  */
 class Packet
 {
+	// Make buffer layout mismatches fail at link time instead of corrupting RAM.
+	template <uint8_t Tx, uint8_t Rx> struct BufferLayout {};
+	using Layout = BufferLayout<SERIALTRANSFER_TX_CAPACITY, SERIALTRANSFER_RX_CAPACITY>;
+
   public: // <<---------------------------------------//public
+	Packet(Layout* = nullptr);
 	/** @brief Outgoing payload. The extra byte is retained for source compatibility. */
-	uint8_t txBuff[MAX_PACKET_SIZE + POSTAMBLE_SIZE];
+	uint8_t txBuff[SERIALTRANSFER_TX_CAPACITY + POSTAMBLE_SIZE];
 	/** @brief Incoming payload buffer, valid after a NEW_DATA result. */
-	uint8_t rxBuff[MAX_PACKET_SIZE];
+	uint8_t rxBuff[SERIALTRANSFER_RX_CAPACITY];
 	/** @brief Current outgoing header: start marker, packet ID, and payload length. */
 	uint8_t preamble[PREAMBLE_SIZE]   = {START_BYTE, 0, 0};
 	/** @brief Current outgoing CRC byte. */
@@ -90,7 +109,7 @@ class Packet
 	void    begin(const bool& _debug = true, Stream& _debugPort = Serial, const uint32_t& _timeout = DEFAULT_TIMEOUT);
 	/**
 	 * @brief Build the outgoing header and calculate its CRC-8.
-	 * @param messageLen Requested payload length; values above 255 are clamped.
+	 * @param messageLen Requested payload length, clamped to the configured TX capacity.
 	 * @param packetID Application-defined identifier.
 	 * @return Payload length included in the frame.
 	 */
@@ -122,12 +141,12 @@ class Packet
 	template <typename T>
 	uint16_t txObj(const T& val, const uint16_t& index = 0, const uint16_t& len = sizeof(T))
 	{
-		if (index >= MAX_PACKET_SIZE)
-			return MAX_PACKET_SIZE;
+		if (index >= SERIALTRANSFER_TX_CAPACITY)
+			return SERIALTRANSFER_TX_CAPACITY;
 
 		uint32_t endIndex = (uint32_t)index + len;
-		if (endIndex > MAX_PACKET_SIZE)
-			endIndex = MAX_PACKET_SIZE;
+		if (endIndex > SERIALTRANSFER_TX_CAPACITY)
+			endIndex = SERIALTRANSFER_TX_CAPACITY;
 
 		uint16_t copyLen = (uint16_t)(endIndex - index);
 		if (copyLen > sizeof(T))
@@ -153,12 +172,14 @@ class Packet
 	template <typename T>
 	uint16_t rxObj(T& val, const uint16_t& index = 0, const uint16_t& len = sizeof(T))
 	{
-		if (index >= bytesRead || index >= MAX_PACKET_SIZE)
-			return index >= MAX_PACKET_SIZE ? MAX_PACKET_SIZE : index;
+		if (index >= bytesRead || index >= SERIALTRANSFER_RX_CAPACITY)
+			return index >= SERIALTRANSFER_RX_CAPACITY ? SERIALTRANSFER_RX_CAPACITY : index;
 
 		uint32_t endIndex = (uint32_t)index + len;
 		if (endIndex > bytesRead)
 			endIndex = bytesRead;
+		if (endIndex > SERIALTRANSFER_RX_CAPACITY)
+			endIndex = SERIALTRANSFER_RX_CAPACITY;
 
 		uint16_t copyLen = (uint16_t)(endIndex - index);
 		if (copyLen > sizeof(T))
@@ -174,10 +195,12 @@ class Packet
   private: // <<---------------------------------------//private
 	friend class SerialTransfer;
 	friend class I2CTransfer;
+	uint8_t parseAt(uint8_t recChar, bool valid, bool dispatchCallbacks, uint32_t now);
+	bool timeoutEnabled() const { return timeout != 0 && timeout != UINT32_MAX; }
 	/** @brief Dispatch the callback for the most recently validated packet ID. */
 	void dispatchCallback();
 
-	enum fsm
+	enum fsm : uint8_t
 	{
 		find_start_byte,
 		find_id_byte,
@@ -194,7 +217,7 @@ class Packet
 	bool    debug = false;
 
 	uint8_t  bytesToRec = 0;
-	uint16_t payIndex   = 0;
+	uint8_t  payIndex   = 0;
 	uint8_t  idByte     = 0;
 	uint8_t  candidateID = 0;
 	uint8_t  calcCrc    = 0;

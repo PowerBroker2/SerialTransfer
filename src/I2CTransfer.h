@@ -18,12 +18,19 @@
 #error "SERIALTRANSFER_I2C_CHUNK_SIZE must be between 1 and 255"
 #endif
 
+#ifndef SERIALTRANSFER_I2C_QUEUE_BYTES
+#define SERIALTRANSFER_I2C_QUEUE_BYTES 259
+#endif
+#if SERIALTRANSFER_I2C_QUEUE_BYTES < 4 || SERIALTRANSFER_I2C_QUEUE_BYTES > 65534
+#error "SERIALTRANSFER_I2C_QUEUE_BYTES must be between 4 and 65534"
+#endif
+
 /**
  * @brief Packetized communication over Arduino Wire.
  *
  * Call Wire.begin() first, then begin(). Large frames are sent across
  * consecutive Wire transactions. The receive queue fits one maximum-size
- * frame. Poll available() or tick() before the peer sends another frame.
+ * frame by default. Poll available() or tick() often enough to drain it.
  *
  * Wire does not provide callback context, so this implementation supports one
  * active I2CTransfer instance per MCU at a time. Keep the Wire object alive
@@ -32,6 +39,9 @@
  */
 class I2CTransfer
 {
+	template <typename PacketLayout, uint16_t QueueBytes> struct BufferLayout {};
+	using Layout = BufferLayout<Packet::Layout, SERIALTRANSFER_I2C_QUEUE_BYTES>;
+
   public:
 	/** @brief Packet buffers, parser status, and object serialization helpers. */
 	Packet packet;
@@ -54,7 +64,7 @@ class I2CTransfer
 	uint8_t transmissionStatus = 0;
 
 	/** @brief Construct an uninitialized transfer object. */
-	I2CTransfer() {}
+	I2CTransfer(Layout* = nullptr);
 	~I2CTransfer() { end(); }
 	I2CTransfer(const I2CTransfer&) = delete;
 	I2CTransfer& operator=(const I2CTransfer&) = delete;
@@ -88,7 +98,8 @@ class I2CTransfer
 	 *
 	 * Frames are divided into transactions no larger than
 	 * SERIALTRANSFER_I2C_CHUNK_SIZE. Address 0 is the I2C general-call address.
-	 * @param messageLen Requested payload length; values above 255 are clamped.
+	 * @param messageLen Requested payload length. Over 255 is clamped with
+	 *                   default buffers. A reduced TX buffer rejects oversize sends.
 	 * @param packetID Application-defined packet identifier.
 	 * @param targetAddress Seven-bit I2C target address, or 0 for general call.
 	 * @return Number of payload bytes sent; inspect transmissionStatus on error.
@@ -119,7 +130,7 @@ class I2CTransfer
 	 * @brief Copy an object's raw bytes into the outgoing payload buffer.
 	 *
 	 * This is a byte-for-byte copy; structure padding and byte order are not
-	 * normalized. The copy is clamped to the object and the 255-byte payload.
+	 * normalized. The copy is clamped to the object and the configured TX payload.
 	 * @param value Object whose bytes are copied.
 	 * @param index Destination payload offset.
 	 * @param len Requested byte count.
@@ -170,9 +181,9 @@ class I2CTransfer
 
 	// The Wire callback owns head, loop() owns tail. One unused byte
 	// distinguishes a full queue from an empty one.
-	static const uint16_t RX_CAPACITY = PREAMBLE_SIZE + MAX_PACKET_SIZE + POSTAMBLE_SIZE + 1;
+	static const uint16_t RX_CAPACITY = SERIALTRANSFER_I2C_QUEUE_BYTES + 1;
 	uint8_t input[RX_CAPACITY];
-	uint8_t boundaries[(RX_CAPACITY + 7) / 8] = {};
+	uint8_t boundaries[RX_CAPACITY / 8 + (RX_CAPACITY % 8 != 0)] = {};
 	uint16_t head = 0, tail = 0;
 	uint32_t lastArrival = 0;
 	bool overflow = false;

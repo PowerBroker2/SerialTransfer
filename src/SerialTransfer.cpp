@@ -98,7 +98,11 @@ bool SerialTransfer::writeAll(const uint8_t* data, size_t length)
 */
 uint8_t SerialTransfer::sendData(const uint16_t& messageLen, const uint8_t packetID)
 {
-	if (!port)
+	if (!port
+#if SERIALTRANSFER_TX_CAPACITY < 255
+		|| messageLen > SERIALTRANSFER_TX_CAPACITY
+#endif
+	)
 	{
 		transmissionStatus = 0xFF;
 		return 0;
@@ -150,6 +154,9 @@ uint8_t SerialTransfer::available()
 		return 0;
 	}
 
+	// The Stream has no arrival timestamps for these already buffered bytes.
+	// Use one observation time for the batch and avoid a clock read per byte.
+	const uint32_t now = packet.timeoutEnabled() ? millis() : 0;
 	for (int remaining = buffered; remaining > 0; --remaining)
 	{
 		const int recChar = port->read();
@@ -160,7 +167,7 @@ uint8_t SerialTransfer::available()
 			break;
 		}
 
-		bytesRead = packet.parse((uint8_t)recChar, true, false);
+		bytesRead = packet.parseAt((uint8_t)recChar, true, false, now);
 		status = packet.status;
 
 		if (status == NEW_DATA)

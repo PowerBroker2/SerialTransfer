@@ -3,6 +3,8 @@
 
 PacketCRC crc;
 
+Packet::Packet(Layout*) {}
+
 
 /*
  void Packet::begin(const configST& configs)
@@ -56,7 +58,8 @@ void Packet::begin(const bool& _debug, Stream& _debugPort, const uint32_t& _time
 
 uint8_t Packet::constructPacket(const uint16_t& messageLen, const uint8_t& packetID)
 {
-	const uint8_t payloadLen = (messageLen > MAX_PACKET_SIZE) ? MAX_PACKET_SIZE : (uint8_t)messageLen;
+	const uint8_t payloadLen = (messageLen > SERIALTRANSFER_TX_CAPACITY)
+		? SERIALTRANSFER_TX_CAPACITY : (uint8_t)messageLen;
 
 	preamble[0] = START_BYTE;
 	preamble[1] = packetID;
@@ -74,18 +77,26 @@ uint8_t Packet::constructPacket(const uint16_t& messageLen, const uint8_t& packe
 
 uint8_t Packet::parse(const uint8_t& recChar, const bool& valid, const bool dispatchCallbacks)
 {
+	const bool needsTimestamp = timeoutEnabled() &&
+		(state != find_start_byte || (valid && recChar == START_BYTE));
+	return parseAt(recChar, valid, dispatchCallbacks, needsTimestamp ? millis() : 0);
+}
+
+
+uint8_t Packet::parseAt(uint8_t recChar, bool valid, bool dispatchCallbacks, uint32_t now)
+{
 	bytesRead = 0;
-	const bool timeoutEnabled = (timeout != 0 && timeout != UINT32_MAX);
+	const bool checkTimeout = timeoutEnabled();
 
 	if (!valid)
 	{
-		if (state != find_start_byte && timeoutEnabled &&
-			(uint32_t)(millis() - lastByteTime) >= timeout)
+		if (state != find_start_byte && checkTimeout &&
+			(uint32_t)(now - lastByteTime) >= timeout)
 		{
 			resetParserState();
 			status = STALE_PACKET_ERROR;
 			if (debug)
-				debugPort->println("ERROR: STALE PACKET");
+				debugPort->println(F("ERROR: STALE PACKET"));
 		}
 		else
 			status = NO_DATA;
@@ -93,16 +104,14 @@ uint8_t Packet::parse(const uint8_t& recChar, const bool& valid, const bool disp
 		return 0;
 	}
 
-	uint32_t now = 0;
-	if (timeoutEnabled && (state != find_start_byte || recChar == START_BYTE))
+	if (checkTimeout && state != find_start_byte)
 	{
-		now = millis();
-		if (state != find_start_byte && (uint32_t)(now - lastByteTime) >= timeout)
+		if ((uint32_t)(now - lastByteTime) >= timeout)
 		{
 			resetParserState();
 			status = STALE_PACKET_ERROR;
 			if (debug)
-				debugPort->println("ERROR: STALE PACKET");
+				debugPort->println(F("ERROR: STALE PACKET"));
 
 			// Reuse a start byte that arrived after the timeout as the next frame start.
 			if (recChar == START_BYTE)
@@ -113,8 +122,7 @@ uint8_t Packet::parse(const uint8_t& recChar, const bool& valid, const bool disp
 			return 0;
 		}
 
-		if (state != find_start_byte)
-			lastByteTime = now;
+		lastByteTime = now;
 	}
 
 	switch (state)
@@ -123,7 +131,7 @@ uint8_t Packet::parse(const uint8_t& recChar, const bool& valid, const bool disp
 		if (recChar == START_BYTE)
 		{
 			state = find_id_byte;
-			if (timeoutEnabled)
+			if (checkTimeout)
 				lastByteTime = now;
 		}
 		break;
@@ -142,7 +150,10 @@ uint8_t Packet::parse(const uint8_t& recChar, const bool& valid, const bool disp
 		break;
 
 	case find_payload:
-		rxBuff[payIndex] = recChar;
+#if SERIALTRANSFER_RX_CAPACITY < 255
+		if (payIndex < SERIALTRANSFER_RX_CAPACITY)
+#endif
+			rxBuff[payIndex] = recChar;
 		calcCrc = crc.update(calcCrc, recChar);
 		++payIndex;
 		if (payIndex == bytesToRec)
@@ -153,6 +164,16 @@ uint8_t Packet::parse(const uint8_t& recChar, const bool& valid, const bool disp
 		if (calcCrc == recChar)
 		{
 			const uint8_t payloadLen = bytesToRec;
+#if SERIALTRANSFER_RX_CAPACITY < 255
+			if (payloadLen > SERIALTRANSFER_RX_CAPACITY)
+			{
+				resetParserState();
+				status = PAYLOAD_ERROR;
+				if (debug)
+					debugPort->println(F("ERROR: PAYLOAD EXCEEDS RX CAPACITY"));
+				return 0;
+			}
+#endif
 			const uint8_t packetID = candidateID;
 			idByte = packetID;
 			resetParserState();
@@ -167,7 +188,7 @@ uint8_t Packet::parse(const uint8_t& recChar, const bool& valid, const bool disp
 		resetParserState();
 		status = CRC_ERROR;
 		if (debug)
-			debugPort->println("ERROR: CRC_ERROR");
+			debugPort->println(F("ERROR: CRC_ERROR"));
 		return 0;
 	}
 

@@ -53,7 +53,8 @@ class SerialTransfer
 
 	/**
 	 * @brief Build and write one packet.
-	 * @param messageLen Requested payload length; values above 255 are clamped.
+	 * @param messageLen Requested payload length. Over 255 is clamped with
+	 *                   default buffers. A reduced TX buffer rejects oversize sends.
 	 * @param packetID Application-defined packet identifier.
 	 * @return Number of payload bytes sent, or zero if writing failed. A
 	 *         zero-length packet also returns zero; inspect transmissionStatus.
@@ -85,7 +86,7 @@ class SerialTransfer
 	 * This is a byte-for-byte copy: structure padding, endianness, and floating
 	 * point representation are not normalized. Use matching layouts at both ends
 	 * or serialize fields explicitly. The copy is clamped to the object and the
-	 * 255-byte payload boundary.
+	 * configured TX payload boundary.
 	 * @param value Object whose bytes are copied.
 	 * @param index Destination payload offset.
 	 * @param len Requested byte count.

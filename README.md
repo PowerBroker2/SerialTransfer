@@ -129,11 +129,27 @@ An empty packet occupies four bytes, and a full packet occupies 259. A CRC failu
 
 Configure a `configST` with a function-pointer array and its entry count. Index 0 handles packet ID 0, index 1 handles ID 1, and so on. Keep the table alive for as long as the transfer uses it. Poll in `loop()` and read the finished payload inside the callback. The [Serial callback example](examples/Serial_Callbacks/Serial_Callbacks.ino) shows the complete sketch.
 
+### RAM and sustained throughput
+
+The default build keeps separate 255-byte transmit and receive payload buffers, so you can prepare a send while the receiver is assembling a frame. The standard CRC-8 uses a single lookup per byte from a table in program memory. UART polling samples the clock once per batch of buffered bytes.
+
+If your application uses smaller messages, set these build flags for **both the sketch and the library**. With Arduino CLI, for example, add `--build-property "compiler.cpp.extra_flags=-DSERIALTRANSFER_TX_CAPACITY=32 -DSERIALTRANSFER_RX_CAPACITY=32"` to your compile command.
+
+| Flag | Default | Effect |
+| --- | ---: | --- |
+| `SERIALTRANSFER_TX_CAPACITY` | 255 | Transmit payload storage, in bytes. With a smaller buffer, `sendData()` rejects lengths over the configured capacity. Check the size of values before packing with `txObj()`, which copies only what fits. |
+| `SERIALTRANSFER_RX_CAPACITY` | 255 | Receive payload storage, in bytes. A larger incoming frame is consumed through its CRC and reported as an error. The next frame can still be parsed. |
+| `SERIALTRANSFER_I2C_QUEUE_BYTES` | 259 | Number of wire bytes an I²C target can queue while the sketch is busy. Shrink it only if the target can drain incoming transactions before it fills. UART objects do not allocate this queue. |
+
+The wire format stays compatible with Python and with boards built using other buffer sizes. Keep each outgoing payload within the receiving board's capacity. The full-size benchmark and file examples need the default payload capacities.
+
+The Arduino core's UART receive buffer is separate. At 115200 baud with 8N1, a continuously busy link brings in about 11.52 bytes per millisecond. With 64 bytes of free receive space you have about 5.6 ms to drain it. Keep callbacks short and account for other blocking work, including writes on a full-duplex link. Increase that buffer or use flow control or pacing if your worst-case poll gap exceeds its capacity.
+
 ### I²C between two boards
 
 Use `I2CTransfer.h` and call `Wire.begin()` on the controller or `Wire.begin(address)` on the target before `link.begin(Wire)`. Connect SDA to SDA, SCL to SCL, and ground to ground. Use compatible bus voltages and pull-ups. The controller sends with `sendData(length, id, address)`. The frame uses the same CRC and length as UART but can span several Wire transactions (32 bytes per transaction by default).
 
-The target queues up to 259 wire bytes. Poll `available()` or `tick()` in the main loop to parse them and dispatch callbacks. Read the payload before the next poll. If a whole incoming Wire transaction cannot fit, it is dropped and the receiver can report `PAYLOAD_ERROR`. Pace packets or acknowledge each one before sending the next. The controller initiates reads for target replies.
+The target queues up to 259 wire bytes by default. Poll `available()` or `tick()` in the main loop to parse them and dispatch callbacks. Read the payload before the next poll. If a whole incoming Wire transaction cannot fit, it is dropped and the receiver can report `PAYLOAD_ERROR`. Pace packets or acknowledge each one before sending the next. The controller initiates reads for target replies.
 
 Keep the `TwoWire` object alive while the transfer uses it. Stop incoming traffic before calling `end()`, changing buses, or destroying the transfer, because some Wire cores dispatch receive callbacks from a separate task.
 
